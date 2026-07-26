@@ -751,6 +751,8 @@ void gyro_process_sample(int32_t handle, ScePadData* pData) {
     g_debug.bias[0] = g_bias[0];
     g_debug.bias[1] = g_bias[1];
     g_debug.bias[2] = g_bias[2];
+    g_debug.stick_center[0] = g_stick_center[0];
+    g_debug.stick_center[1] = g_stick_center[1];
 
     // --- Calibration -----------------------------------------------------
     // Accumulates every sample unconditionally — no stationary check.

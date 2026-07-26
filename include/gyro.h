@@ -333,7 +333,8 @@ typedef struct GyroDebug {
     float pitch;      // post-bias, post-deadzone, post-invert pitch
     int flick_suppress;  // 0 = inactive, 1 = currently suppressing rebound
     int stillness;       // 0 = not still, 1 = stillness gates passing (flat + near-zero)
-    int bias_active;     // 0 = bias estimation idle, 1 = stationary window accumulating
+    int bias_active;     // 0 = bias estimation idle, N = stationary window accumulating
+    float stick_center[2]; // learned stick rest position (x, y) — non-nominal if pot drifted
 } GyroDebug;
 
 GyroDebug gyro_get_debug(void);

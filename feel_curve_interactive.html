@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Gyro response curve — full feel</title>
+<style>
+  body { font-family: -apple-system, Segoe UI, Arial, sans-serif; background: #fcfcfb; color: #0b0b0b; padding: 2rem; max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 20px; font-weight: 500; margin-bottom: 0.25rem; }
+  p { color: #52514e; font-size: 14px; margin-top: 0; }
+  .panel { background: #f1efe8; border-radius: 10px; padding: 1rem 1.25rem; margin-top: 1.5rem; }
+  .row { display: flex; gap: 12px; margin-bottom: 10px; align-items: center; flex-wrap: wrap; }
+  .row label { font-size: 13px; color: #52514e; min-width: 190px; }
+  .row input[type=text], .row input[type=number] {
+    flex: 1; min-width: 160px; padding: 6px 10px; border: 1px solid #d3d1c7; border-radius: 6px; font-size: 13px; font-family: inherit;
+  }
+  button { padding: 7px 16px; border-radius: 6px; border: 1px solid #d3d1c7; background: white; font-size: 13px; cursor: pointer; }
+  button:hover { background: #f1efe8; }
+  .error { color: #b3261e; font-size: 13px; min-height: 18px; margin-top: 4px; }
+  .chart-wrap { position: relative; width: 100%; height: 420px; margin-top: 1.5rem; }
+  .legend { display: flex; gap: 20px; margin-top: 10px; font-size: 13px; color: #52514e; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 16px; height: 3px; display: inline-block; }
+  table { border-collapse: collapse; margin-top: 1.5rem; font-size: 13px; width: 100%; }
+  th, td { text-align: left; padding: 6px 16px 6px 0; border-bottom: 1px solid #e1e0d9; }
+</style>
+</head>
+<body>
+  <h1>Gyro response curve — full feel</h1>
+  <p>Two curves: the pure gain+saturation relationship (dashed, no gating), and the actual full response including the dead zone and the ramped DeadZoneBias floor (solid). Edit values below using the same syntax as gyroaim.ini — updates live.</p>
+
+  <div class="panel">
+    <div class="row">
+      <label for="rates">GainRates_H</label>
+      <input type="text" id="rates" value="0.02 0.05 0.15 0.40 1.00 100.0">
+    </div>
+    <div class="row">
+      <label for="values">GainValues_H</label>
+      <input type="text" id="values" value="140 100 70 50 35 25">
+    </div>
+    <div class="row">
+      <label for="deadzone">DeadZone (rad/s)</label>
+      <input type="number" id="deadzone" value="0.02" step="0.001">
+    </div>
+    <div class="row">
+      <label for="deadzonebias">DeadZoneBias (stick units)</label>
+      <input type="number" id="deadzonebias" value="20" step="1">
+    </div>
+    <div class="row">
+      <label for="rampscale">DeadZoneBiasRampScale</label>
+      <input type="number" id="rampscale" value="4.0" step="0.1">
+    </div>
+    <div class="row">
+      <label for="satstrength">SaturationStrength</label>
+      <input type="number" id="satstrength" value="2.0" step="0.1">
+    </div>
+    <div class="row">
+      <label for="maxrate">Plot up to (rad/s)</label>
+      <input type="number" id="maxrate" value="1.5" step="0.1">
+    </div>
+    <div class="row">
+      <button id="resetBtn">Reset to defaults</button>
+    </div>
+    <div class="error" id="errorMsg"></div>
+  </div>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:#898781; border-top: 2px dashed #898781; height:0;"></span>Gain + saturation only (no gating)</span>
+    <span><span class="swatch" style="background:#2a78d6;"></span>Full response (dead zone + ramped floor)</span>
+  </div>
+  <div class="chart-wrap">
+    <canvas id="feelChart"></canvas>
+  </div>
+
+  <table id="statsTable">
+    <tr><th>Rotation rate</th><th>Gain-only output</th><th>Full response output</th></tr>
+  </table>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <script>
+    const DEADZONE_ENTER_FRAC = 0.9;
+    const DEADZONE_EXIT_FRAC = 1.2;
+
+    function parseFloatList(str) {
+      return str.trim().split(/\s+/).filter(s => s.length).map(Number);
+    }
+
+    function gainCurveValid(rates, values) {
+      if (rates.length === 0 || rates.length !== values.length) return 'GainRates_H and GainValues_H must have the same, non-zero number of entries.';
+      for (let i = 0; i < rates.length; i++) {
+        if (!isFinite(rates[i]) || !isFinite(values[i])) return 'All entries must be valid numbers.';
+      }
+      for (let i = 1; i < rates.length; i++) {
+        if (rates[i] <= rates[i-1]) return 'GainRates_H must be strictly ascending (rejected by gain_curve_valid, same as the plugin).';
+      }
+      return null;
+    }
+
+    function gainLookup(rates, values, r) {
+      if (r <= rates[0]) return values[0];
+      for (let i = 1; i < rates.length; i++) {
+        if (r <= rates[i]) {
+          const t = (r - rates[i-1]) / (rates[i] - rates[i-1]);
+          return values[i-1] + t * (values[i] - values[i-1]);
+        }
+      }
+      return values[values.length - 1];
+    }
+
+    function saturate(outMag, satStrength) {
+      return Math.tanh((outMag / 128.0) * satStrength) * 128.0;
+    }
+
+    // Gain + saturation only, no dead zone / floor
+    function gainOnlyOutput(rates, values, r, satStrength) {
+      const g = gainLookup(rates, values, r);
+      return saturate(g * r, satStrength);
+    }
+
+    // Full response: dead zone (using the EXIT threshold -- the boundary
+    // that applies when speeding up from rest, which is the realistic
+    // "starting still and moving" case; hysteresis makes the exact
+    // boundary path-dependent, this plot assumes starting from zero)
+    // + ramped DeadZoneBias floor, mirroring process_vector() in gyro.c.
+    function fullResponseOutput(rates, values, r, satStrength, deadZone, deadZoneBias, rampScale) {
+      const exitThreshold = deadZone * DEADZONE_EXIT_FRAC;
+      if (r < exitThreshold) return 0.0;
+
+      const g = gainLookup(rates, values, r);
+      const outMag = g * r;
+      let raw = saturate(outMag, satStrength);
+
+      if (deadZoneBias > 0 && raw > 0) {
+        const rampTop = deadZone * rampScale;
+        let targetFloor;
+        if (rampTop > deadZone) {
+          let t = (r - deadZone) / (rampTop - deadZone);
+          if (t < 0) t = 0;
+          if (t > 1) t = 1;
+          targetFloor = deadZoneBias * t;
+        } else {
+          targetFloor = deadZoneBias;
+        }
+        if (raw < targetFloor) raw = targetFloor;
+      }
+      return raw;
+    }
+
+    let chart = null;
+
+    function recompute() {
+      const errorEl = document.getElementById('errorMsg');
+      errorEl.textContent = '';
+
+      const rates = parseFloatList(document.getElementById('rates').value);
+      const values = parseFloatList(document.getElementById('values').value);
+      const err = gainCurveValid(rates, values);
+      if (err) {
+        errorEl.textContent = err;
+        return;
+      }
+
+      const deadZone = parseFloat(document.getElementById('deadzone').value) || 0;
+      const deadZoneBias = parseFloat(document.getElementById('deadzonebias').value) || 0;
+      const rampScale = parseFloat(document.getElementById('rampscale').value) || 1;
+      const satStrength = parseFloat(document.getElementById('satstrength').value) || 1;
+      const maxRate = parseFloat(document.getElementById('maxrate').value) || 1.5;
+
+      const step = maxRate / 300;
+      const gainOnly = [];
+      const full = [];
+      for (let r = 0; r <= maxRate + 1e-9; r += step) {
+        gainOnly.push({ x: r, y: gainOnlyOutput(rates, values, r, satStrength) });
+        full.push({ x: r, y: fullResponseOutput(rates, values, r, satStrength, deadZone, deadZoneBias, rampScale) });
+      }
+
+      if (chart) chart.destroy();
+      chart = new Chart(document.getElementById('feelChart'), {
+        type: 'line',
+        data: {
+          datasets: [
+            {
+              label: 'Gain + saturation only',
+              data: gainOnly,
+              borderColor: '#898781',
+              borderDash: [5, 4],
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.1
+            },
+            {
+              label: 'Full response',
+              data: full,
+              borderColor: '#2a78d6',
+              borderWidth: 2,
+              pointRadius: 0,
+              tension: 0.1,
+              stepped: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title: (items) => 'Rate: ' + items[0].parsed.x.toFixed(3) + ' rad/s',
+                label: (item) => item.dataset.label + ': ' + item.parsed.y.toFixed(1) + ' / 127'
+              }
+            }
+          },
+          scales: {
+            x: { type: 'linear', min: 0, max: maxRate, title: { display: true, text: 'Rotation rate (rad/s)' } },
+            y: { min: 0, max: 127, title: { display: true, text: 'Stick output magnitude (0–127)' } }
+          }
+        }
+      });
+
+      // Reference rows in the table
+      const table = document.getElementById('statsTable');
+      table.innerHTML = '<tr><th>Rotation rate</th><th>Gain-only output</th><th>Full response output</th></tr>';
+      const refRates = [deadZone * 0.5, deadZone, deadZone * DEADZONE_EXIT_FRAC, deadZone * rampScale, maxRate * 0.33, maxRate * 0.66, maxRate];
+      const seen = new Set();
+      refRates.forEach(r => {
+        r = Math.max(0, Math.min(maxRate, r));
+        const key = r.toFixed(3);
+        if (seen.has(key)) return;
+        seen.add(key);
+        const go = gainOnlyOutput(rates, values, r, satStrength).toFixed(1);
+        const fr = fullResponseOutput(rates, values, r, satStrength, deadZone, deadZoneBias, rampScale).toFixed(1);
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${r.toFixed(3)} rad/s</td><td>${go}</td><td>${fr}</td>`;
+        table.appendChild(tr);
+      });
+    }
+
+    document.querySelectorAll('input').forEach(el => el.addEventListener('input', recompute));
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      document.getElementById('rates').value = '0.02 0.05 0.15 0.40 1.00 100.0';
+      document.getElementById('values').value = '140 100 70 50 35 25';
+      document.getElementById('deadzone').value = '0.02';
+      document.getElementById('deadzonebias').value = '20';
+      document.getElementById('rampscale').value = '4.0';
+      document.getElementById('satstrength').value = '2.0';
+      document.getElementById('maxrate').value = '1.5';
+      recompute();
+    });
+
+    recompute();
+  </script>
+</body>
+</html>
