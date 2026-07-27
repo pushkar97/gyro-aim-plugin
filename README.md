@@ -51,16 +51,16 @@ A good starting point is the bundled example file, gyroaim.ini.example.
 Enabled = true
 DeadZone = 0.02
 DeadZoneBias = 20
+DeadZoneBiasRampScale = 4.0
 TriggerThreshold = 250
+GyroToggleButtons = L3 R3
 GainRates_H = 0.02 0.05 0.15 0.40 1.00 100.0
 GainValues_H = 140 100 70 50 35 25
-GainRates_V = 0.02 0.05 0.15 0.40 1.00 100.0
-GainValues_V = 140 100 70 50 35 25
 LowPassAlpha = 0.5
 DampingFactor = 0.12
 SaturationStrength = 2.0
-InvertX = false
-InvertY = false
+InvertX = true
+InvertY = true
 YawFromZ = true
 YawTiltWeight = 0.3
 DriftCorrectionEnabled = true
@@ -72,12 +72,21 @@ BiasStillnessDeltaThreshold = 0.01
 BiasStillnessMagnitudeThreshold = 0.20
 BiasSettleSamples = 50
 BiasDriftAccumThreshold = 0.01
+BiasMaxTotalDeviation = 0.10
 SensitivityH = 1.0
 SensitivityV = 1.0
 FlickMagThreshold = 0.40
 FlickSuppressionSamples = 30
 FlickSuppressionDeadzoneScale = 5.0
 FlickSuppressionGainCap = 30.0
+StickDriftCorrectionEnabled = true
+StickCenterAlpha = 0.01
+StickCenterMaxCorrectionStep = 0.5
+StickStationarySamples = 60
+StickDeltaEmaAlpha = 0.2
+StickStillnessDeltaThreshold = 1.0
+StickMaxPlausibleDrift = 30.0
+StickCenterMaxDeviation = 40.0
 ```
 
 ### Available knobs
@@ -86,6 +95,7 @@ FlickSuppressionGainCap = 30.0
 - DeadZone: Minimum angular velocity before the gyro output starts to matter. Increase it if the camera feels too twitchy.
 - DeadZoneBias: Adds a small floor so very small motions do not disappear entirely. Raise it if the aim feels too weak near neutral.
 - TriggerThreshold: How hard L2 must be pressed before gyro aim engages. The value is from 0 to 255.
+- GyroToggleButtons: button combination to toggle gyro aim in-game
 - GainRates_H / GainValues_H: Horizontal (yaw) gain curve. The rates are breakpoints and the values are the gain applied at each breakpoint. Higher values mean stronger horizontal aiming.
 - GainRates_V / GainValues_V: Same idea as the horizontal curve, but for vertical (pitch) aiming.
 - LowPassAlpha: Smoothing strength while the controller is actively moving. Higher values make the response feel smoother.
