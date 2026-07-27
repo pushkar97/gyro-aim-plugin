@@ -150,7 +150,7 @@ static bool g_prev_gyro_valid = false;
 static float g_delta_ema[3] = { 0, 0, 0 };  // smoothed |sample-to-sample delta|, per axis
 
 static bool g_runtime_enabled = true;
-static bool g_prev_l3r3_held = false;
+static bool g_prev_toggle_held = false;
 
 static int g_touchpad_hold_count = 0;
 static bool g_recal_armed = true;
@@ -243,6 +243,7 @@ void gyro_profile_set_defaults(GyroProfile* profile) {
     profile->dead_zone_bias = 20;
     profile->dead_zone_bias_ramp_scale = 4.0f;
     profile->trigger_threshold = 250;
+    profile->gyro_toggle_buttons = SCE_PAD_BUTTON_L3 | SCE_PAD_BUTTON_R3;
     set_default_gain(profile->gain_rates_h, profile->gain_values_h, &profile->gain_count_h);
     profile->lowpass_alpha = 0.5f;
     // Task 1: damping is now interpolation-based (fraction moved toward
@@ -305,6 +306,40 @@ static bool gain_curve_valid(const float* rates, const float* values, int count)
     return true;
 }
 
+static int parse_button_list(const char* str) {
+    if (str == NULL || *str == '\0') return 0;
+    int mask = 0;
+    const char* p = str;
+    char name[32];
+    while (*p) {
+        while (*p == ' ') p++;
+        if (*p == '\0') break;
+        const char* start = p;
+        while (*p && *p != ' ') p++;
+        int len = (int)(p - start);
+        if (len >= (int)sizeof(name)) len = (int)sizeof(name) - 1;
+        memcpy(name, start, len);
+        name[len] = '\0';
+        if (strcmp(name, "L3") == 0) mask |= SCE_PAD_BUTTON_L3;
+        else if (strcmp(name, "R3") == 0) mask |= SCE_PAD_BUTTON_R3;
+        else if (strcmp(name, "OPTIONS") == 0) mask |= SCE_PAD_BUTTON_OPTIONS;
+        else if (strcmp(name, "UP") == 0) mask |= SCE_PAD_BUTTON_UP;
+        else if (strcmp(name, "RIGHT") == 0) mask |= SCE_PAD_BUTTON_RIGHT;
+        else if (strcmp(name, "DOWN") == 0) mask |= SCE_PAD_BUTTON_DOWN;
+        else if (strcmp(name, "LEFT") == 0) mask |= SCE_PAD_BUTTON_LEFT;
+        else if (strcmp(name, "L2") == 0) mask |= SCE_PAD_BUTTON_L2;
+        else if (strcmp(name, "R2") == 0) mask |= SCE_PAD_BUTTON_R2;
+        else if (strcmp(name, "L1") == 0) mask |= SCE_PAD_BUTTON_L1;
+        else if (strcmp(name, "R1") == 0) mask |= SCE_PAD_BUTTON_R1;
+        else if (strcmp(name, "TRIANGLE") == 0) mask |= SCE_PAD_BUTTON_TRIANGLE;
+        else if (strcmp(name, "CIRCLE") == 0) mask |= SCE_PAD_BUTTON_CIRCLE;
+        else if (strcmp(name, "CROSS") == 0) mask |= SCE_PAD_BUTTON_CROSS;
+        else if (strcmp(name, "SQUARE") == 0) mask |= SCE_PAD_BUTTON_SQUARE;
+        else if (strcmp(name, "TOUCH_PAD") == 0) mask |= SCE_PAD_BUTTON_TOUCH_PAD;
+    }
+    return mask;
+}
+
 static void load_gain_curve(ini_table_s* table, const char* section, const char* rates_key,
                              const char* values_key, float* rates, float* values, int* count) {
     const char* rates_str = ini_table_get_entry(table, section, rates_key);
@@ -332,6 +367,13 @@ static void load_section(ini_table_s* table, const char* section, GyroProfile* p
     ini_table_get_entry_as_int(table, section, "DeadZoneBias", &profile->dead_zone_bias);
     ini_table_get_entry_as_float(table, section, "DeadZoneBiasRampScale", &profile->dead_zone_bias_ramp_scale);
     ini_table_get_entry_as_int(table, section, "TriggerThreshold", &profile->trigger_threshold);
+    {
+        const char* btns = ini_table_get_entry(table, section, "GyroToggleButtons");
+        if (btns != NULL) {
+            int mask = parse_button_list(btns);
+            if (mask != 0) profile->gyro_toggle_buttons = mask;
+        }
+    }
 
     load_gain_curve(table, section, "GainRates_H", "GainValues_H",
                      profile->gain_rates_h, profile->gain_values_h, &profile->gain_count_h);
@@ -401,7 +443,7 @@ void gyro_state_init(const GyroProfile* profile) {
     g_prev_gyro_valid = false;
     memset(g_delta_ema, 0, sizeof(g_delta_ema));
     g_runtime_enabled = true;
-    g_prev_l3r3_held = false;
+    g_prev_toggle_held = false;
     g_touchpad_hold_count = 0;
     g_recal_armed = true;
     g_lightbar_state = LB_UNSET;
@@ -713,11 +755,12 @@ void gyro_process_sample(int32_t handle, ScePadData* pData) {
     }
 
     // --- Hotkeys -------------------------------------------------------
-    bool l3r3_held = (pData->buttons & SCE_PAD_BUTTON_L3) && (pData->buttons & SCE_PAD_BUTTON_R3);
-    if (l3r3_held && !g_prev_l3r3_held) {
+    bool toggle_held = (g_profile.gyro_toggle_buttons != 0) &&
+                        ((pData->buttons & g_profile.gyro_toggle_buttons) == g_profile.gyro_toggle_buttons);
+    if (toggle_held && !g_prev_toggle_held) {
         g_runtime_enabled = !g_runtime_enabled;
     }
-    g_prev_l3r3_held = l3r3_held;
+    g_prev_toggle_held = toggle_held;
 
     bool touchpad_held = (pData->buttons & SCE_PAD_BUTTON_TOUCH_PAD) != 0;
     if (touchpad_held) {

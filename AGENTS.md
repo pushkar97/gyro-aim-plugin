@@ -201,6 +201,7 @@ If you're debugging an in-game directional-drift complaint, the diagnostic order
 | `DeadZoneBias` | `dead_zone_bias` | 20 | stick units, ramped floor (see above) |
 | `DeadZoneBiasRampScale` | `dead_zone_bias_ramp_scale` | 4.0 | must be > 1.0 |
 | `TriggerThreshold` | `trigger_threshold` | 250 | L2 analog 0-255 |
+| `GyroToggleButtons` | `gyro_toggle_buttons` | `SCE_PAD_BUTTON_L3 \| SCE_PAD_BUTTON_R3` | bitmask; space-separated button names in ini, e.g. `"L3 R3"`, `"L3"`, `"TOUCH_PAD"` |
 | `GainRates_H`/`GainValues_H` | `gain_rates_h[]`/`gain_values_h[]` | see `kDefaultGainRates/Values` | only ONE curve now (no `_V` variant — removed, was parsed but unused) |
 | `LowPassAlpha` | `lowpass_alpha` | 0.5 | output EMA while moving |
 | `DampingFactor` | `damping_factor` | 0.12 | decay-to-zero while in deadzone, also decay rate on L2 release |

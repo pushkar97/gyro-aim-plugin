@@ -4,6 +4,7 @@ DeadZone = 0.02
 DeadZoneBias = 20
 DeadZoneBiasRampScale = 4.0
 TriggerThreshold = 250
+GyroToggleButtons = L3 R3
 GainRates_H = 0.02 0.05 0.15 0.40 1.00 100.0
 GainValues_H = 140 100 70 50 35 25
 LowPassAlpha = 0.5

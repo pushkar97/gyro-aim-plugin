@@ -50,6 +50,11 @@ typedef struct GyroProfile {
                              // or less falls back to the old snap
                              // behavior).
     int trigger_threshold;
+    int gyro_toggle_buttons;  // bitmask of SCE_PAD_BUTTON_* flags; when ALL
+                               // are held, gyro toggles on/off. Default
+                               // L3|R3 (0x6). Configurable via a space-
+                               // separated list of button names, e.g.
+                               // "L3 R3" or "L3 L1" or "TOUCH_PAD".
 
     // Gain curve (direction-independent): stick_magnitude = gain(rate_magnitude)
     // * rate_magnitude. Linearly interpolated between (rate, gain) breakpoints.
